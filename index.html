@@ -152,6 +152,29 @@
       border-color: #dfb15b;
       box-shadow: 0 0 0 0.25rem rgba(223, 177, 91, 0.25);
     }
+
+    /* الأذان القادم */
+    .next-prayer {
+      background: rgba(18, 53, 36, 0.7);
+      border: 2px solid #dfb15b;
+      border-radius: 15px;
+      padding: 15px;
+      margin: 0 auto 20px;
+      max-width: 520px;
+    }
+    .next-prayer .np-label { color: #dfb15b; font-size: 1.1rem; }
+    .next-prayer .np-time { font-size: 0.95rem; opacity: 0.85; }
+    .next-prayer .np-countdown {
+      font-size: 2.4rem;
+      font-weight: bold;
+      letter-spacing: 2px;
+      direction: ltr;
+      font-variant-numeric: tabular-nums;
+    }
+    .prayer-time-box.next {
+      background: rgba(223, 177, 91, 0.3);
+      box-shadow: 0 0 14px rgba(223, 177, 91, 0.7);
+    }
   </style>
 </head>
 
@@ -172,10 +195,12 @@
               <i class="fa-solid fa-mobile-screen-button ms-1"></i> تطبيقات القرآن الكريم
             </a>
             <ul class="dropdown-menu">
-              <li><a class="dropdown-item" target="_blank" href="https://quran.ksu.edu.sa/index.php#aya=1_1&m=hafs&qaree=husary&trans=a">تطبيق آيات القرآن الكريم</a></li>
               <li><a class="dropdown-item" target="_blank" href="https://play.google.com/store/apps/details?id=net.hefzmoyaser&hl=ar&pli=1">تطبيق الحفظ الميسر</a></li>
+              <li><a class="dropdown-item" target="_blank" href="https://quran.ksu.edu.sa/index.php#aya=1_1&m=hafs&qaree=husary&trans=a">تطبيق آيات القرآن الكريم</a></li>
               <li><a class="dropdown-item" target="_blank" href="https://drive.google.com/file/d/1VFnz09WX-KVdxitDn0KqRwB5CVxktgGP/view?usp=drivesdk">تطبيق اسلاميات لأنظمة اندرويد</a></li>
               <li><a class="dropdown-item" target="_blank" href="https://drive.google.com/file/d/1XRzt4sjgZ5mF7qNsYFgVPlskG8F5zY3T/view?usp=sharing">تطبيق اسلاميات لأنظمة ويندوز</a></li>
+              <li><a class="dropdown-item" target="_blank" href="https://mohammed-elkholy.github.io/quran/">تطبيق الويب</a></li>
+
             </ul>
           </li>
 
@@ -251,10 +276,22 @@
             <option value="Marsa Matruh">مرسى مطروح</option>
             <option value="New Valley">الوادي الجديد</option>
           </select>
+          <div class="mt-2">
+            <button id="locBtn" type="button" class="btn btn-outline-warning btn-sm">
+              <i class="fa-solid fa-location-crosshairs ms-1"></i>حدد موقعي تلقائيًا
+            </button>
+          </div>
+          <div id="locStatus" class="small mt-2 text-light" style="min-height:1.3em"></div>
         </div>
       </div>
 
       <div id="dateDisplay" class="mb-3 text-warning fw-bold fs-5"></div>
+
+      <div class="next-prayer">
+        <div class="np-label" id="npLabel">الأذان القادم</div>
+        <div class="np-countdown" id="npCountdown">--:--:--</div>
+        <div class="np-time" id="npTime"></div>
+      </div>
 
       <div class="row g-2 justify-content-center" id="prayerTimesContainer">
         <div class="col-6 col-md-4 col-lg-2">
@@ -294,6 +331,7 @@
           </div>
         </div>
       </div>
+
     </div>
 
     <!-- Live Streams Section -->
@@ -311,10 +349,13 @@
             <div class="text-center mb-2 text-warning fw-bold fs-6">
               <i class="fa-solid fa-radio ms-2"></i>البث الصوتي المباشر - إذاعة القرآن الكريم من القاهرة
             </div>
-            <audio controls preload="none">
-              <source src="https://stream.radiojar.com/8s5u5tpdtwzuv" type="audio/mpeg">
-              متصفحك لا يدعم مشغل الصوت.
-            </audio>
+            <div id="nativeRadio" style="display:none" class="text-center">
+              <button id="radioBtn" class="btn btn-warning fw-bold px-4 py-2" type="button">
+                <i class="fa-solid fa-play ms-2"></i><span>تشغيل البث</span>
+              </button>
+            </div>
+            <audio id="radioPlayer" controls preload="none" playsinline></audio>
+            <div id="radioStatus" class="text-center small mt-2 text-light" style="min-height:1.4em"></div>
           </div>
         </div>
       </div>
@@ -341,50 +382,345 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 
   <script>
-    // Fetch Prayer Times via Aladhan API with Egyptian General Authority of Survey (method=5)
-    async function fetchPrayerTimes(city) {
+    // ===== مواقيت الصلاة + الأذان القادم + تحديد المدينة من الموقع =====
+    const API = "https://api.aladhan.com/v1";
+    const CITY_COORDS = {
+      "Cairo": [30.0444, 31.2357], "Alexandria": [31.2001, 29.9187], "Giza": [30.0131, 31.2089],
+      "Port Said": [31.2653, 32.3019], "Suez": [29.9668, 32.5498], "Ismailia": [30.5965, 32.2715],
+      "Mansoura": [31.0409, 31.3785], "Tanta": [30.7865, 31.0004], "Asyut": [27.1783, 31.1859],
+      "Sohag": [26.5591, 31.6948], "Luxor": [25.6872, 32.6396], "Aswan": [24.0889, 32.8998],
+      "Zagazig": [30.5877, 31.5020], "Damanhur": [31.0341, 30.4682], "Faiyum": [29.3084, 30.8428],
+      "Minya": [28.1099, 30.7503], "Beni Suef": [29.0661, 31.0994], "Qena": [26.1551, 32.7160],
+      "Shibin El Kom": [30.5503, 31.0100], "Banha": [30.4660, 31.1848], "Kafr El Sheikh": [31.1107, 30.9388],
+      "Damietta": [31.4165, 31.8133], "Hurghada": [27.2579, 33.8116], "Sharm El Sheikh": [27.9158, 34.3300],
+      "Arish": [31.1316, 33.7984], "Marsa Matruh": [31.3543, 27.2373], "New Valley": [25.4390, 30.5586]
+    };
+    const PRAYERS = [
+      ["Fajr", "fajr", "الفجر"], ["Dhuhr", "dhuhr", "الظهر"], ["Asr", "asr", "العصر"],
+      ["Maghrib", "maghrib", "المغرب"], ["Isha", "isha", "العشاء"]
+    ];
+    const $ = (id) => document.getElementById(id);
+    const select = $("citySelect");
+    const isNativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    const state = { city: "Cairo", timings: null, tz: "Africa/Cairo", dateKey: null,
+                    tomorrowFajr: null, loadingTomorrow: false, nextRetry: 0, reqId: 0 };
+
+    function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+    function recall(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    const pad = (n) => String(n).padStart(2, "0");
+
+    function toSec(t) {
+      const m = /(\d{1,2}):(\d{2})/.exec(t || "");
+      return m ? parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 : null;
+    }
+    function formatTime(t) {
+      const m = /(\d{1,2}):(\d{2})/.exec(t || "");
+      if (!m) return "--:--";
+      let h = parseInt(m[1], 10);
+      const ampm = h >= 12 ? "م" : "ص";
+      h = h % 12 || 12;
+      return h + ":" + m[2] + " " + ampm;
+    }
+    // الوقت الحالي بتوقيت المدينة (مش توقيت الجهاز)
+    function nowInTz(tz) {
+      let parts;
       try {
-        const response = await fetch(`https://api.aladhan.com/v1/timingsByCity?city=${city}&country=Egypt&method=5`);
-        const data = await response.json();
+        parts = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit",
+          day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date());
+      } catch (e) {
+        return nowInTz("Africa/Cairo");
+      }
+      const g = (t) => parseInt(parts.find((p) => p.type === t).value, 10);
+      return { y: g("year"), m: g("month"), d: g("day"), sec: g("hour") * 3600 + g("minute") * 60 + g("second") };
+    }
 
-        if (data.code === 200) {
-          const timings = data.data.timings;
-          const date = data.data.date;
+    async function fetchTimings(city, dateStr) {
+      const base = dateStr ? API + "/timingsByCity/" + dateStr : API + "/timingsByCity";
+      const res = await fetch(base + "?city=" + encodeURIComponent(city) + "&country=Egypt&method=5");
+      const data = await res.json();
+      if (data.code !== 200) throw new Error("bad response");
+      return data.data;
+    }
 
-          // Format times from 24h to 12h
-          const formatTime = (time24) => {
-            const [hours, minutes] = time24.split(':');
-            let h = parseInt(hours, 10);
-            const ampm = h >= 12 ? 'م' : 'ص';
-            h = h % 12 || 12;
-            return `${h}:${minutes} ${ampm}`;
-          };
+    function render(d) {
+      const t = d.timings;
+      $("fajr").innerText = formatTime(t.Fajr);
+      $("sunrise").innerText = formatTime(t.Sunrise);
+      $("dhuhr").innerText = formatTime(t.Dhuhr);
+      $("asr").innerText = formatTime(t.Asr);
+      $("maghrib").innerText = formatTime(t.Maghrib);
+      $("isha").innerText = formatTime(t.Isha);
+      const h = d.date.hijri, g = d.date.gregorian;
+      $("dateDisplay").innerText = h.weekday.ar + " - " + h.day + " " + h.month.ar + " " + h.year + " هـ | " + g.date + " م";
+    }
 
-          document.getElementById('fajr').innerText = formatTime(timings.Fajr);
-          document.getElementById('sunrise').innerText = formatTime(timings.Sunrise);
-          document.getElementById('dhuhr').innerText = formatTime(timings.Dhuhr);
-          document.getElementById('asr').innerText = formatTime(timings.Asr);
-          document.getElementById('maghrib').innerText = formatTime(timings.Maghrib);
-          document.getElementById('isha').innerText = formatTime(timings.Isha);
+    async function loadCity(city) {
+      const my = ++state.reqId;
+      state.city = city;
+      try {
+        const d = await fetchTimings(city);
+        if (my !== state.reqId) return;
+        state.timings = d.timings;
+        state.tz = (d.meta && d.meta.timezone) || "Africa/Cairo";
+        const n = nowInTz(state.tz);
+        state.dateKey = n.y + "-" + n.m + "-" + n.d;
+        state.tomorrowFajr = null;
+        render(d);
+        if (window.syncPrayerWidget) window.syncPrayerWidget();
+      } catch (e) {
+        if (my !== state.reqId) return;
+        console.error("خطأ في جلب مواقيت الصلاة:", e);
+        if (!state.timings) $("dateDisplay").innerText = "تعذّر جلب المواقيت، تأكد من الاتصال بالإنترنت";
+      }
+      tick();
+    }
 
-          // Display Date
-          const hijri = date.hijri;
-          const gregorian = date.gregorian;
-          document.getElementById('dateDisplay').innerText =
-            `${hijri.weekday.ar} - ${hijri.day} ${hijri.month.ar} ${hijri.year} هـ | ${gregorian.date} م`;
+    async function loadTomorrowFajr(n) {
+      if (state.loadingTomorrow) return;
+      state.loadingTomorrow = true;
+      const t = new Date(Date.UTC(n.y, n.m - 1, n.d + 1));
+      const ds = pad(t.getUTCDate()) + "-" + pad(t.getUTCMonth() + 1) + "-" + t.getUTCFullYear();
+      try {
+        const d = await fetchTimings(state.city, ds);
+        state.tomorrowFajr = toSec(d.timings.Fajr);
+      } catch (e) {
+        state.tomorrowFajr = toSec(state.timings.Fajr); // تقدير مؤقت بفجر اليوم
+      }
+      state.loadingTomorrow = false;
+    }
+
+    function tick() {
+      if (!state.timings) return;
+      const n = nowInTz(state.tz);
+      const key = n.y + "-" + n.m + "-" + n.d;
+      // لو اليوم اتغيّر نجيب مواقيت اليوم الجديد
+      if (key !== state.dateKey && Date.now() > state.nextRetry) {
+        state.nextRetry = Date.now() + 30000;
+        loadCity(state.city);
+        return;
+      }
+      let next = null;
+      for (const [k, id, ar] of PRAYERS) {
+        const s = toSec(state.timings[k]);
+        if (s !== null && s > n.sec) { next = { id: id, ar: ar, time: state.timings[k], remain: s - n.sec }; break; }
+      }
+      if (!next) {
+        // بعد العشاء: الأذان القادم فجر بكرة
+        if (state.tomorrowFajr === null) { loadTomorrowFajr(n); $("npCountdown").innerText = "--:--:--"; return; }
+        next = { id: "fajr", ar: "الفجر (غدًا)", time: null, remain: 86400 - n.sec + state.tomorrowFajr };
+      }
+      const r = next.remain;
+      $("npLabel").innerText = "باقي على أذان " + next.ar;
+      $("npCountdown").innerText = pad(Math.floor(r / 3600)) + ":" + pad(Math.floor((r % 3600) / 60)) + ":" + pad(r % 60);
+      $("npTime").innerText = next.time ? "الساعة " + formatTime(next.time) : "";
+      document.querySelectorAll(".prayer-time-box").forEach((b) => b.classList.remove("next"));
+      const box = $(next.id) && $(next.id).parentElement;
+      if (box) box.classList.add("next");
+    }
+
+    // ===== تحديد المدينة من الموقع =====
+    function nearestCity(lat, lng) {
+      const rad = (x) => x * Math.PI / 180;
+      let best = null;
+      for (const c in CITY_COORDS) {
+        const [la, lo] = CITY_COORDS[c];
+        const a = Math.sin(rad(la - lat) / 2) ** 2 +
+                  Math.cos(rad(lat)) * Math.cos(rad(la)) * Math.sin(rad(lo - lng) / 2) ** 2;
+        const km = 6371 * 2 * Math.asin(Math.sqrt(a));
+        if (!best || km < best.km) best = { city: c, km: km };
+      }
+      return best;
+    }
+    function cityName(c) {
+      const o = select.querySelector('option[value="' + c + '"]');
+      return o ? o.textContent : c;
+    }
+    function useCoords(lat, lng, approx) {
+      const n = nearestCity(lat, lng);
+      if (n.km > 300) {
+        $("locStatus").innerText = "يبدو إنك خارج مصر، اختر المدينة يدويًا.";
+        return;
+      }
+      select.value = n.city;
+      store("prayerMode", "auto");
+      store("prayerCity", n.city);
+      $("locStatus").innerText = "تم تحديد: " + cityName(n.city) + (approx ? " (تقريبي حسب الإنترنت)" : " (حسب موقعك)");
+      loadCity(n.city);
+    }
+    function getPosition() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) return reject({ code: 2 });
+        navigator.geolocation.getCurrentPosition(resolve, reject,
+          { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+      });
+    }
+    async function ipLocate() {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 8000);
+      try {
+        const r = await fetch("https://ipwho.is/", { signal: ctl.signal });
+        const j = await r.json();
+        if (j && j.success !== false && typeof j.latitude === "number") return j;
+        throw new Error("no ip location");
+      } finally { clearTimeout(timer); }
+    }
+    async function detectLocation() {
+      $("locStatus").innerText = "جاري تحديد موقعك...";
+      try {
+        const pos = await getPosition();
+        useCoords(pos.coords.latitude, pos.coords.longitude, false);
+      } catch (err) {
+        if (err && err.code === 1) {
+          $("locStatus").innerText = "تم رفض إذن الموقع. اختر المدينة يدويًا.";
+          return;
         }
-      } catch (error) {
-        console.error("خطأ في جلب مواقيت الصلاة:", error);
+        // في نسخة الكمبيوتر/المتصفح بنجرّب تحديد تقريبي من الإنترنت
+        if (!isNativeApp) {
+          try {
+            const j = await ipLocate();
+            useCoords(j.latitude, j.longitude, true);
+            return;
+          } catch (e) {}
+        }
+        $("locStatus").innerText = "تعذّر تحديد موقعك. اختر المدينة يدويًا.";
       }
     }
 
-    // Event listener for city change
-    document.getElementById('citySelect').addEventListener('change', (e) => {
-      fetchPrayerTimes(e.target.value);
+    select.addEventListener("change", (e) => {
+      store("prayerMode", "manual");
+      store("prayerCity", e.target.value);
+      $("locStatus").innerText = "";
+      loadCity(e.target.value);
     });
+    $("locBtn").addEventListener("click", detectLocation);
+    setInterval(tick, 1000);
 
-    // Initial load (Cairo)
-    fetchPrayerTimes('Cairo');
+    (function init() {
+      const saved = recall("prayerCity");
+      const city = saved && CITY_COORDS[saved] ? saved : "Cairo";
+      select.value = city;
+      loadCity(city);
+      if (recall("prayerMode") !== "manual") detectLocation();
+    })();
+  </script>
+
+  <script>
+    // مشغل الإذاعة: مشغل أصلي (Android) داخل التطبيق، و <audio> العادي في المتصفح
+    (function () {
+      const STREAMS = [
+        "https://stream.radiojar.com/8s5u5tpdtwzuv",
+        "https://n0a.radiojar.com/8s5u5tpdtwzuv"
+      ];
+      const status = document.getElementById("radioStatus");
+      const audio = document.getElementById("radioPlayer");
+      const nativeBox = document.getElementById("nativeRadio");
+      const btn = document.getElementById("radioBtn");
+      const cap = window.Capacitor;
+      const Native = cap && cap.Plugins && cap.Plugins.RadioPlayer;
+      const isNative = !!(cap && cap.isNativePlatform && cap.isNativePlatform() && Native);
+
+      function setBtn(playing) {
+        btn.querySelector("span").textContent = playing ? "إيقاف البث" : "تشغيل البث";
+        btn.querySelector("i").className = "fa-solid " + (playing ? "fa-stop" : "fa-play") + " ms-2";
+      }
+
+      if (isNative) {
+        audio.style.display = "none";
+        nativeBox.style.display = "block";
+        let playing = false, idx = 0;
+        Native.addListener("state", function (e) {
+          if (e.state === "preparing") status.textContent = "جاري الاتصال بالبث...";
+          else if (e.state === "playing") { playing = true; setBtn(true); status.textContent = ""; }
+          else if (e.state === "stopped") { playing = false; setBtn(false); status.textContent = ""; }
+          else if (e.state === "error") {
+            if (idx < STREAMS.length - 1) { idx++; start(); return; }
+            playing = false; setBtn(false); idx = 0;
+            status.textContent = "تعذّر تشغيل البث (" + (e.message || "خطأ") + ")";
+          }
+        });
+        function start() {
+          Native.play({ url: STREAMS[idx] }).catch(function (err) {
+            status.textContent = "خطأ: " + (err && err.message ? err.message : err);
+          });
+        }
+        btn.addEventListener("click", function () {
+          if (playing) { Native.stop(); } else { idx = 0; start(); }
+        });
+        return;
+      }
+
+      // وضع المتصفح
+      let idx = 0;
+      function load() { audio.src = STREAMS[idx]; audio.load(); }
+      audio.addEventListener("playing", function () { status.textContent = ""; });
+      audio.addEventListener("waiting", function () { status.textContent = "جاري التحميل..."; });
+      audio.addEventListener("error", function () {
+        if (idx < STREAMS.length - 1) { idx++; load(); audio.play().catch(function () {}); }
+        else { status.textContent = "تعذّر تشغيل البث الآن."; idx = 0; }
+      });
+      load();
+    })();
+  </script>
+
+  <script>
+    // ===== ويدجت الأندرويد: بنبعت المواقيت للتطبيق الأصلي =====
+    (function () {
+      const W = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PrayerWidget;
+      if (!isNativeApp || !W) return; // بيشتغل داخل تطبيق الأندرويد فقط
+
+      const DAYS_AHEAD = 10;
+
+      function tzOffsetMs(ms, tz) {
+        const p = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit",
+          day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms));
+        const g = (t) => parseInt(p.find((x) => x.type === t).value, 10);
+        return Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute"), g("second")) - ms;
+      }
+      function zonedMs(y, m, d, sec, tz) {
+        const guess = Date.UTC(y, m - 1, d) + sec * 1000;
+        const first = guess - tzOffsetMs(guess, tz);
+        return guess - tzOffsetMs(first, tz);
+      }
+      async function fetchMonth(city, y, m) {
+        const r = await fetch(API + "/calendarByCity/" + y + "/" + m + "?city=" + encodeURIComponent(city) + "&country=Egypt&method=5");
+        const j = await r.json();
+        if (j.code !== 200) throw new Error("calendar failed");
+        return j.data;
+      }
+
+      async function doSync() {
+        const tz = state.tz, city = state.city, now = Date.now();
+        const n = nowInTz(tz);
+        const nx = new Date(Date.UTC(n.y, n.m, 1));
+        const months = [[n.y, n.m], [nx.getUTCFullYear(), nx.getUTCMonth() + 1]];
+        let days = [];
+        for (const [y, m] of months) days = days.concat(await fetchMonth(city, y, m));
+
+        const limit = now + DAYS_AHEAD * 86400000, times = [];
+        for (const day of days) {
+          const [dd, mm, yy] = day.date.gregorian.date.split("-").map(Number);
+          for (const [k, id, ar] of PRAYERS) {
+            const sec = toSec(day.timings[k]);
+            if (sec === null) continue;
+            const at = zonedMs(yy, mm, dd, sec, tz);
+            if (at > now && at <= limit) times.push({ n: ar, t: at });
+          }
+        }
+        times.sort((a, b) => a.t - b.t);
+        await W.update({ city: cityName(city), tz: tz, json: JSON.stringify(times) });
+      }
+
+      let running = false, again = false;
+      async function sync() {
+        if (running) { again = true; return; }
+        running = true;
+        try { await doSync(); } catch (e) { console.error("widget sync", e); }
+        running = false;
+        if (again) { again = false; sync(); }
+      }
+      window.syncPrayerWidget = sync;
+      sync();
+    })();
   </script>
 </body>
 </html>
